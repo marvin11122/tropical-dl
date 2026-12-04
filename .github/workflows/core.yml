@@ -1,0 +1,22 @@
+name: Tropical-DL Core
+
+on:
+  push:
+    branches: [master, "feat/**"]
+  pull_request:
+    branches: [master]
+
+jobs:
+  reference-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run semantic reference tests
+        run: |
+          python -m pip install --upgrade pip
+          python -m unittest discover -s tests -v
+      - name: Check Python syntax
+        run: python -m compileall -q tropicaldl tests
