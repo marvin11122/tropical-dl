@@ -61,35 +61,33 @@ def tropical_max_plus_fwd_kernel(
 
 
 # ============================================================================
-# Triton Kernel: Max-Plus Backward (τ = 0, hard tropical)
+# Triton Kernel: Max-Plus Backward (τ = 0, hard tropical) - NOT USED (requires sm_70+)
 # ============================================================================
-@triton.jit
-def tropical_max_plus_bwd_kernel(
-    go_ptr,     # [B, OUT] gradient w.r.t. output
-    x_ptr,      # [B, IN] input
-    W_ptr,      # [OUT, IN] weights
-    argmax_ptr, # [B, OUT] argmax indices from forward
-    gx_ptr,     # [B, IN] gradient w.r.t. input (optional)
-    gW_ptr,     # [OUT, IN] gradient w.r.t. weights
-    B, IN, OUT,
-):
-    """Max-plus backward: gradient scatters to argmax index"""
-    pid = tl.program_id(0)
-    num_programs = tl.num_programs(0)
-    
-    for idx in range(pid, B * OUT, num_programs):
-        b = idx // OUT
-        o = idx % OUT
-        
-        g = tl.load(go_ptr + idx)
-        k = tl.load(argmax_ptr + idx)
-        
-        # Scatter to input gradient
-        if gx_ptr:
-            tl.atomic_add(gx_ptr + b * IN + k, g)
-        
-        # Scatter to weight gradient
-        tl.atomic_add(gW_ptr + o * IN + k, g)
+# @triton.jit
+# def tropical_max_plus_bwd_kernel(
+#     go_ptr,     # [B, OUT] gradient w.r.t. output
+#     argmax_ptr, # [B, OUT] argmax indices from forward
+#     gx_ptr,     # [B, IN] gradient w.r.t. input (optional)
+#     gW_ptr,     # [OUT, IN] gradient w.r.t. weights
+#     B, IN, OUT,
+# ):
+#     """Max-plus backward: gradient scatters to argmax index"""
+#     pid = tl.program_id(0)
+#     num_programs = tl.num_programs(0)
+#     
+#     for idx in range(pid, B * OUT, num_programs):
+#         b = idx // OUT
+#         o = idx % OUT
+#         
+#         g = tl.load(go_ptr + idx)
+#         k = tl.load(argmax_ptr + idx)
+#         
+#         # Scatter to input gradient
+#         if gx_ptr:
+#             tl.atomic_add(gx_ptr + b * IN + k, g)
+#         
+#         # Scatter to weight gradient
+#         tl.atomic_add(gW_ptr + o * IN + k, g)
 
 
 # ============================================================================
@@ -208,7 +206,7 @@ class TropicalMaxPlus(torch.autograd.Function):
             
             return gx, gW, None
         else:
-            # Hard tropical backward
+            # Hard tropical backward (Python loop - compatible with all architectures)
             x, W, argmax = ctx.saved_tensors
             B, IN = x.shape
             OUT = W.shape[0]
@@ -217,9 +215,6 @@ class TropicalMaxPlus(torch.autograd.Function):
             gW = torch.zeros_like(W)
             
             # Scatter gradients to argmax indices
-            # grad_x[b, argmax[b,o]] += grad_y[b, o]
-            # grad_W[o, argmax[b,o]] += grad_y[b, o]
-            
             for b in range(B):
                 for o in range(OUT):
                     k = argmax[b, o].item()
