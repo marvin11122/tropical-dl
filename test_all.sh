@@ -28,7 +28,7 @@ fi
 
 # 2. Check CUDA kernels
 echo "2. CUDA Kernel Tests"
-for bin in tropical_int8 tropical_mnist omni_ai; do
+for bin in tropical_int8 tropical_mnist omni_ai tropical_transformer tropical_cifar; do
     if [[ -f "$bin" ]] && ./"$bin" > /dev/null 2>&1; then
         pass "$bin self-test passed"
     else
@@ -82,6 +82,8 @@ for file in \
     "tropical_int8.cu" \
     "tropical_mnist.cu" \
     "omni_ai.cu" \
+    "tropical_transformer.cu" \
+    "tropical_cifar.cu" \
     "tropical_triton.py" \
     "whitepaper.tex" \
     "references.bib" \
