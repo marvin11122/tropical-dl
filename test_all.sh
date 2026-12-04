@@ -84,6 +84,10 @@ for file in \
     "omni_ai.cu" \
     "tropical_transformer.cu" \
     "tropical_cifar.cu" \
+    "tropical_nccl.cu" \
+    "tropical_hls.cpp" \
+    "tropical_hls_tb.cpp" \
+    "tropical_hls.tcl" \
     "tropical_triton.py" \
     "whitepaper.tex" \
     "references.bib" \
@@ -97,6 +101,18 @@ for file in \
         fail "$file missing"
     fi
 done
+
+# 5. HLS Testbench (if g++ available)
+echo "5. HLS Testbench"
+if command -v g++ > /dev/null 2>&1; then
+    if g++ -std=c++17 -DHLS_SIMULATION=1 -I. tropical_hls_tb.cpp -o tropical_hls_tb 2>/dev/null && ./tropical_hls_tb > /dev/null 2>&1; then
+        pass "HLS testbench passed"
+    else
+        fail "HLS testbench failed"
+    fi
+else
+    pass "HLS testbench skipped (g++ not available)"
+fi
 
 echo ""
 echo "========================================"
