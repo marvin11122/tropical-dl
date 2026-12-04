@@ -30,6 +30,17 @@ class LayerTests(unittest.TestCase):
         self.assertAlmostEqual(y[0], math.log(2.0))
         gx, gw = layer.backward([2.0], cache)
         self.assertAlmostEqual(gx[0], 1.0); self.assertAlmostEqual(gx[1], 1.0)
+    def test_soft_gradient_matches_central_difference(self):
+        layer = TropicalLinear([[0.2, -0.4]])
+        x, tau, upstream, eps = [0.1, 0.3], 0.8, 1.7, 1e-6
+        _, cache = layer.forward(x, tau=tau)
+        grad_x, _ = layer.backward([upstream], cache)
+        plus, minus = x.copy(), x.copy()
+        plus[0] += eps; minus[0] -= eps
+        y_plus, _ = layer.forward(plus, tau=tau)
+        y_minus, _ = layer.forward(minus, tau=tau)
+        numeric = upstream * (y_plus[0] - y_minus[0]) / (2 * eps)
+        self.assertAlmostEqual(grad_x[0], numeric, places=7)
 
 class IRTests(unittest.TestCase):
     def test_topological_order(self):
