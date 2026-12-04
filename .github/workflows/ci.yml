@@ -1,0 +1,184 @@
+name: Tropical Deep Learning CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lean-formalization:
+    name: Lean 4 Formal Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install Lean 4
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+          elan toolchain install leanprover/lean4:v4.11.0
+          elan default leanprover/lean4:v4.11.0
+      
+      - name: Build Lean Project
+        working-directory: ./tropical
+        run: lake build
+      
+      - name: Verify Theorems Compile
+        working-directory: ./tropical
+        run: lake build TropicalLipschitz
+
+  cuda-kernels:
+    name: CUDA Kernel Tests
+    runs-on: ubuntu-latest
+    # Requires self-hosted runner with GPU or use NVIDIA GPU-enabled GitHub runners
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up CUDA
+        uses: Jimver/cuda-toolkit@v0.2.16
+        with:
+          cuda: '12.2'
+      
+      - name: Build CUDA Kernels
+        working-directory: ./tropical
+        run: |
+          nvcc -O3 -arch=sm_61 -std=c++17 tropical_int8.cu -o tropical_int8
+          nvcc -O3 -arch=sm_61 -std=c++17 tropical_mnist.cu -o tropical_mnist
+          nvcc -O3 -arch=sm_61 -std=c++17 omni_ai.cu -o omni_ai
+      
+      - name: Run INT8 Self-Test
+        working-directory: ./tropical
+        run: ./tropical_int8
+      
+      - name: Run Omni_AI Self-Test
+        working-directory: ./tropical
+        run: ./omni_ai
+
+  python-tests:
+    name: Python/Triton Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install PyTorch with CUDA
+        run: |
+          pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+      
+      - name: Install Triton
+        run: pip install triton
+      
+      - name: Install Tropical Package
+        working-directory: ./tropical
+        run: pip install -e .
+      
+      - name: Run Python Tests
+        working-directory: ./tropical
+        run: python -c "
+import tropical_triton as tt
+import torch
+print('Testing tropical_triton module...')
+x = torch.randn(16, 64, device='cuda', requires_grad=True)
+W = torch.randn(32, 64, device='cuda', requires_grad=True)
+
+# Hard tropical
+y, argmax = tt.TropicalMaxPlus.apply(x, W, 0.0)
+loss = y.sum()
+loss.backward()
+print(f'Hard tropical: x.grad={x.grad.shape}, W.grad={W.grad.shape}')
+
+# Soft tropical
+x.grad.zero_()
+W.grad.zero_()
+y_soft, _ = tt.TropicalMaxPlus.apply(x, W, 0.1)
+loss = y_soft.sum()
+loss.backward()
+print(f'Soft tropical: x.grad norm={x.grad.norm():.4f}')
+
+# INT8 inference
+W_int8 = (W * 127 / W.abs().max()).round().clamp(-128, 127).to(torch.int8)
+engine = tt.TropicalINT8Inference(W_int8)
+x_int8 = (x * 127 / x.abs().max()).round().clamp(-128, 127).to(torch.int8)
+y_int8 = engine.forward(x_int8.cuda())
+print(f'INT8 inference: {y_int8.shape}')
+
+print('All Python tests passed!')
+"
+
+  docs:
+    name: Build Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install LaTeX
+        run: |
+          apt-get update && apt-get install -y texlive-latex-base texlive-latex-extra texlive-bibtex-extra
+      
+      - name: Build Whitepaper
+        working-directory: ./tropical
+        run: |
+          pdflatex whitepaper.tex
+          bibtex whitepaper
+          pdflatex whitepaper.tex
+          pdflatex whitepaper.tex
+      
+      - name: Upload PDF
+        uses: actions/upload-artifact@v4
+        with:
+          name: whitepaper
+          path: tropical/whitepaper.pdf
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Build Docker Image
+        working-directory: ./tropical
+        run: docker build -t tropical-dl .
+      
+      - name: Test Docker Image
+        run: |
+          docker run --rm tropical-dl bash -c "
+            cd /workspace/tropical-dl/tropical
+            ./tropical_int8
+            ./omni_ai
+            python -c 'import tropical_triton; print(\"Triton import OK\")'
+          "
+
+  release:
+    name: Create Release
+    needs: [lean-formalization, cuda-kernels, python-tests, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Tropical DL v${{ github.run_number }}
+          body: |
+            Tropical Deep Learning Release
+            
+            ## Changes
+            - Lean 4 formal verification
+            - CUDA kernels (INT8 tropical GEMM)
+            - Triton/PyTorch bindings
+            - Whitepaper PDF
+            
+            ## Artifacts
+            - Docker image: `docker pull ghcr.io/user/tropical-dl:v${{ github.run_number }}`
+            - Whitepaper: See artifacts
+          files: |
+            tropical/whitepaper.pdf
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,53 @@
+# Build artifacts
+*.o
+*.so
+*.dylib
+*.exe
+*.out
+*.bin
+
+# CUDA binaries
+tropical
+tropical_c11
+tropical_c11_san
+tropical_int8
+tropical_mnist
+omni_ai
+omni_weights.bin
+
+# Lean 4 build
+.lake/
+lake-manifest.json
+lean-toolchain
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+
+# Docker
+.docker/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.temp
