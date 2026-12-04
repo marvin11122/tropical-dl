@@ -25,19 +25,27 @@ NaN and positive infinity are rejected. Hard argmax ties choose the first index.
 At `tau = 0`, the reference backward pass selects the first maximizing index.
 This is one valid subgradient convention, not a claim that the hard max is
 differentiable at ties. For `tau > 0`, gradients use normalized exponential
-weights. Tests should compare backend gradients to finite differences away from
-nondifferentiable points.
+weights. A central finite-difference test checks the soft input gradient away
+from nondifferentiable points.
 
-## Graph IR
+## Executable graph reference
 
-`tropicaldl.ir` supplies named nodes, dependency validation, cycle detection,
-and deterministic topological ordering. It is intentionally a small foundation,
-not yet a optimizing compiler. Shape inference, graph rewrites, memory planning,
-and kernel fusion are follow-on milestones.
+`tropicaldl.ir` supplies named nodes, operation arity checks, dependency
+validation, cycle detection, and deterministic topological ordering.
+`tropicaldl.runtime.execute` interprets compiled reference plans:
+- `INPUT` reads a named value from the feed map;
+- `MAX_PLUS` consumes a matrix and vector and returns max-plus matvec scores;
+- `LOGSUMEXP` consumes a sequence and applies the node temperature.
+
+Declared shapes are checked at execution time. Missing feeds and shape mismatches
+raise errors. CUDA and Triton are recognized as future plan targets but the
+reference interpreter explicitly refuses to execute them. This is not yet an
+optimizing compiler: shape inference, graph rewrites, memory planning, and kernel
+fusion remain future work.
 
 ## Backend conformance roadmap
 
-1. CPU semantic oracle (this branch).
+1. CPU semantic oracle and executable reference graph.
 2. Triton backend: hard and stable soft reductions; compare forward and gradients.
 3. CUDA backend: warp reductions, multi-warp reductions for wide dimensions,
    explicit launch validation and deterministic tie policy.
